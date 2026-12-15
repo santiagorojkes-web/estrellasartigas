@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Las estrellas de Artigas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Karla:wght@400;500;600&display=swap">
+<style>
+/* Un solo mundo nocturno: el cielo ocupa toda la pantalla y los controles flotan encima */
+:root {
+  color-scheme: dark;
+  --night: #050812;
+  --deep: #0c1226;
+  --panel: rgba(12, 18, 38, 0.9);
+  --line: #27304d;
+  --starlight: #f2eee3;
+  --muted: #95a0bd;
+  --gold: #e9c47e;
+  --gold-soft: rgba(233, 196, 126, 0.16);
+  --danger: #f08f80;
+  --f-display: "Instrument Serif", "Cormorant Garamond", Georgia, serif;
+  --f-body: "Karla", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--night); color: var(--starlight); font: 15px/1.5 var(--f-body); overflow: hidden; user-select: none; -webkit-user-select: none; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<style>
+canvas#sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+canvas#sky.panning { cursor: grabbing; }
+canvas#sky.on-star { cursor: pointer; }
+.topbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 5;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) max(22px, env(safe-area-inset-right, 0px)) 0 max(22px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+.brand { pointer-events: auto; }
+.brand h1 { margin: 0; font-family: var(--f-display); font-weight: 400; font-size: clamp(30px, 4vw, 42px); line-height: 1.05; text-shadow: 0 2px 20px rgba(0,0,0,.6); }
+.brand h1 em { color: var(--gold); }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
+.chip, .icon-btn {
+  font: 500 14px var(--f-body); color: var(--starlight);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer; min-height: 40px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.chip { padding: 8px 16px 8px 14px; }
+.icon-btn { width: 40px; justify-content: center; font-size: 18px; padding: 0; }
+.chip:hover, .icon-btn:hover { border-color: var(--gold); }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.chip b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.chip.ghost { background: rgba(12,18,38,.55); color: var(--muted); font-size: 13px; }
+.chip.ghost:hover { color: var(--starlight); }
+.chip.admin { background: var(--gold); color: #1a1406; border-color: var(--gold); font-weight: 600; }
+.chip.admin:hover { filter: brightness(1.07); }
+.chip.admin svg { width: 18px; height: 18px; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+</style>
+<canvas id="sky" aria-label="Cielo estrellado infinito. Tocá una estrella para elegirla."></canvas>
+<header class="topbar">
+  <div class="brand"><h1>Las estrellas de <em>Artigas</em></h1></div>
+  <div class="tools">
+    <button class="chip ghost" id="admin-btn" type="button">Entrar como admin</button>
+    <button class="chip admin" id="make-const" type="button" hidden title="Unir todas las estrellas con nombre en orden al azar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 9 7l6 8 6-11"/><circle cx="3" cy="17" r="1.6" fill="currentColor"/><circle cx="9" cy="7" r="1.6" fill="currentColor"/><circle cx="15" cy="15" r="1.6" fill="currentColor"/><circle cx="21" cy="4" r="1.6" fill="currentColor"/></svg>
+      Formar constelación
+    </button>
+    <button class="chip" id="open-list" type="button"><span class="dot"></span><span><b id="count">0</b> <span id="count-word">estrellas con nombre</span></span></button>
+    <button class="icon-btn" id="mine" type="button" hidden title="Ir a mi estrella" aria-label="Ir a mi estrella">★</button>
+    <button class="icon-btn" id="zoom-out" type="button" aria-label="Alejar">−</button>
+    <button class="icon-btn" id="zoom-in" type="button" aria-label="Acercar">+</button>
+    <button class="icon-btn" id="fullscreen" type="button" aria-label="Pantalla completa" title="Pantalla completa (F)">⛶</button>
+  </div>
+</header>
+
+<style>
+.help {
+  position: fixed; left: 0; right: 0; z-index: 4; bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  display: flex; justify-content: center; gap: 22px; flex-wrap: wrap;
+  padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 max(20px, env(safe-area-inset-left, 0px));
+  font-size: 13px; color: var(--muted); pointer-events: none; transition: opacity .5s; text-shadow: 0 1px 8px #000;
+}
+.help b { color: var(--starlight); font-weight: 600; }
+.notice {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 6;
+  top: calc(84px + env(safe-area-inset-top, 0px));
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 14px; font-size: 14px; color: var(--muted); max-width: calc(100% - 40px); text-align: center;
+}
+.tooltip { position: fixed; z-index: 4; pointer-events: none; font-size: 12px; color: var(--muted); background: rgba(6,9,20,.8); padding: 3px 8px; border-radius: 4px; white-space: nowrap; }
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 20;
+  bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  background: var(--deep); border: 1px solid var(--line); color: var(--starlight);
+  font-size: 15px; padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 40px);
+}
+</style>
+<div class="help" id="help">
+  <span><b>Arrastrá</b> para recorrer el cielo</span>
+  <span><b>Tocá una estrella</b> para elegirla y ponerle nombre</span>
+  <span><b>Rueda</b> para acercar o alejar</span>
+</div>
+<div class="notice" id="notice" hidden></div>
+<div class="tooltip" id="tooltip" hidden></div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<style>
+.panel {
+  position: fixed; z-index: 10;
+  top: calc(84px + env(safe-area-inset-top, 0px)); right: max(22px, env(safe-area-inset-right, 0px));
+  width: min(380px, calc(100% - 44px)); max-height: calc(100% - 130px); overflow-y: auto;
+  user-select: text; -webkit-user-select: text;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 24px 70px rgba(0,0,0,.55);
+  padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 14px;
+  animation: rise .35s cubic-bezier(.2,.8,.2,1);
+}
+@keyframes rise { from { transform: translateX(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.kicker { font-size: 13px; color: var(--muted); }
+.kicker.gold { color: var(--gold); }
+.close { background: none; border: 1px solid transparent; color: var(--muted); font-size: 24px; line-height: 1; width: 40px; height: 40px; border-radius: 8px; cursor: pointer; flex: none; margin: -8px -10px -8px 0; }
+.close:hover { color: var(--starlight); border-color: var(--line); }
+.panel h2 { margin: 0; font-family: var(--f-display); font-weight: 400; font-size: 38px; line-height: 1.05; text-wrap: balance; overflow-wrap: anywhere; }
+.panel h2.mine { color: #fbe9c4; }
+.panel h2.free { font-size: 28px; }
+.panel p { margin: 0; color: #d8d4ca; line-height: 1.55; }
+.panel p.small { font-size: 13px; color: var(--muted); }
+form.fields { display: flex; flex-direction: column; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 13px; color: var(--muted); }
+.field input {
+  font: 24px var(--f-display); color: var(--starlight); background: rgba(5,8,18,.65);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; width: 100%; min-height: 48px;
+}
+.field input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn { font: 600 15px var(--f-body); border-radius: 8px; padding: 10px 16px; min-height: 44px; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--starlight); }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--gold); color: #1a1406; border-color: var(--gold); }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn:disabled { opacity: .45; cursor: default; filter: none; }
+.btn.danger { color: var(--danger); }
+.btn.danger.solid { background: var(--danger); color: #230b07; border-color: var(--danger); }
+.confirm { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; color: #dcd8cd; }
+.btn.link { border: 0; padding: 6px 0; min-height: 0; font-weight: 500; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.btn.link:hover { color: var(--starlight); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list button { width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); color: var(--starlight); padding: 10px 2px; min-height: 44px; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.list li:first-child button { border-top: 0; }
+.list button:hover .n { color: var(--gold); }
+.list .n { font-family: var(--f-display); font-size: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list .c { font-size: 12px; color: var(--gold); flex: none; }
+@media (max-width: 640px) {
+  .panel { top: auto; right: 0; left: 0; width: auto; bottom: 0; max-height: 62%; border-radius: 18px 18px 0 0; border-bottom: 0; padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)); animation-name: riseUp; }
+  @keyframes riseUp { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .help { display: none; }
+  .notice { top: auto; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+}
+</style>
+<aside class="panel" id="panel" hidden aria-live="polite"></aside>
+
+<script>
+{
+  'use strict';
+  const canvas = document.getElementById('sky');
+  const ctx = canvas.getContext('2d');
+  const panel = document.getElementById('panel');
+  const tooltip = document.getElementById('tooltip');
+  const toastEl = document.getElementById('toast');
+  const help = document.getElementById('help');
+  const notice = document.getElementById('notice');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DISPLAY = '"Instrument Serif", Georgia, serif';
+  const GOLD = '#e9c47e';
+
+  /* ---------- Cielo infinito, siempre igual para todos ---------- */
+  const CELL = 280;
+  const BAND_A = -0.5, BAND_C = Math.cos(BAND_A), BAND_S = Math.sin(BAND_A);
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function cellSeed(cx, cy) { let h = Math.imul(cx | 0, 374761393) ^ Math.imul(cy | 0, 668265263) ^ 0x2f6b9e1d; h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) | 0; }
+  const TINTS = [['#cfdcff', 0.22], ['#fbf6ec', 0.46], ['#ffe6b5', 0.2], ['#ffc597', 0.12]];
+  const cache = new Map();
+  function getCell(cx, cy) {
+    const key = cx + ',' + cy;
+    let c = cache.get(key);
+    if (c) return c;
+    if (cache.size > 4000) cache.clear();
+    const r = mulberry32(cellSeed(cx, cy));
+    const stars = [];
+    const n = 5 + Math.floor(r() * 5);
+    for (let k = 0; k < n; k++) {
+      const x = (cx + 0.06 + r() * 0.88) * CELL, y = (cy + 0.06 + r() * 0.88) * CELL;
+      const b = Math.pow(r(), 3.2);
+      let q = r(), acc = 0, color = TINTS[1][0];
+      for (const [col, w] of TINTS) { acc += w; if (q <= acc) { color = col; break; } }
+      stars.push({ id: cx + '_' + cy + '_' + k, x, y, b, color, r: 0.6 + b * 2.5, phase: r() * 6.283, speed: 0.6 + r() * 1.6 });
+    }
+    const dust = [];
+    const ccx = (cx + 0.5) * CELL, ccy = (cy + 0.5) * CELL;
+    const bandDist = Math.abs(-BAND_S * ccx + BAND_C * ccy);
+    const nd = 26 + (bandDist < 900 ? Math.round(70 * (1 - bandDist / 900)) : 0);
+    for (let i = 0; i < nd; i++) dust.push((cx + r()) * CELL, (cy + r()) * CELL, 0.05 + r() * 0.28, r() < 0.88 ? 0.8 : 1.3);
+    c = { stars, dust };
+    cache.set(key, c);
+    return c;
+  }
+  function starById(id) {
+    const p = String(id).split('_');
+    if (p.length !== 3) return null;
+    const cell = getCell(parseInt(p[0], 10), parseInt(p[1], 10));
+    return cell.stars[parseInt(p[2], 10)] || null;
+  }
+
+  /* ---------- Estado compartido ---------- */
+  let db = null, me = null, isAdmin = false, canWrite = false, connected = false;
+  let demo = false;
+  let adminToken = null;
+  try { adminToken = sessionStorage.getItem('estrellas-admin'); } catch (e) {}
+  let rows = new Map();          // uid -> {estrella, nombre, creada}
+  let named = new Map();         // estrella -> {uid, nombre, creada}
+  let constel = null;            // {orden:[ids], creada}
+  let constelAnim = null;        // {t0, dur}
+  const myRow = () => me ? rows.get(me) : null;
+
+  function rebuildNamed() {
+    named = new Map();
+    const list = [...rows.entries()].sort((a, b) => (a[1].creada || 0) - (b[1].creada || 0));
+    for (const [uid, d] of list) {
+      if (!d || typeof d.estrella !== 'string' || !starById(d.estrella)) continue;
+      if (!named.has(d.estrella)) named.set(d.estrella, { uid, nombre: String(d.nombre || '').slice(0, 40), creada: d.creada || 0 });
+    }
+  }
+
+  /* ---------- Cámara ---------- */
+  let W = 0, H = 0, DPR = 1, bgGrad = null;
+  const cam = { x: 0, y: 0, z: 1 };
+  const ZMIN = 0.12, ZMAX = 4.5;
+  const toScreen = (x, y) => [(x - cam.x) * cam.z + W / 2, (y - cam.y) * cam.z + H / 2];
+  const toWorld = (sx, sy) => [(sx - W / 2) / cam.z + cam.x, (sy - H / 2) / cam.z + cam.y];
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, '#03050d'); bgGrad.addColorStop(0.6, '#080e22'); bgGrad.addColorStop(1, '#121933');
+  }
+  let flight = null;
+  const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  function flyTo(target, dur, done) {
+    if (reduceMotion) dur = 1;
+    flight = { from: { x: cam.x, y: cam.y, z: cam.z }, to: target, t0: performance.now(), dur, done };
+  }
+  function stepFlight(now) {
+    if (!flight) return;
+    const p = Math.min(1, (now - flight.t0) / flight.dur);
+    const e = ease(p);
+    const lz = Math.log(flight.from.z) + (Math.log(flight.to.z) - Math.log(flight.from.z)) * e;
+    const dist = Math.hypot(flight.to.x - flight.from.x, flight.to.y - flight.from.y) * cam.z;
+    const hop = Math.min(0.5, dist / 3000) * Math.sin(Math.PI * e);
+    cam.z = Math.exp(lz - hop);
+    cam.x = flight.from.x + (flight.to.x - flight.from.x) * e;
+    cam.y = flight.from.y + (flight.to.y - flight.from.y) * e;
+    if (p >= 1) { const d = flight.done; flight = null; if (d) d(); }
+  }
+  const isNarrow = () => W <= 640;
+  function framed(wx, wy, z) {
+    if (isNarrow()) return { x: wx, y: wy + (H * 0.2) / z, z };
+    return { x: wx + 200 / z, y: wy, z };
+  }
+  function zoomAt(sx, sy, factor) {
+    const nz = Math.max(ZMIN, Math.min(ZMAX, cam.z * factor));
+    const [wx, wy] = toWorld(sx, sy);
+    cam.z = nz; cam.x = wx - (sx - W / 2) / nz; cam.y = wy - (sy - H / 2) / nz;
+  }
+
+  /* ---------- Dibujo ---------- */
+  let visible = [];
+  let selectedId = null, hoverStar = null, burst = null;
+  function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + Math.max(0, Math.min(1, a)).toFixed(3) + ')'; }
+
+  function constelPoints() {
+    if (!constel || !Array.isArray(constel.orden)) return [];
+    return constel.orden.filter(id => named.has(id)).map(starById).filter(Boolean);
+  }
+
+  function draw(now) {
+    const time = now / 1000;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
+
+    // Vía Láctea
+    ctx.save();
+    ctx.setTransform(DPR * cam.z, 0, 0, DPR * cam.z, DPR * (W / 2 - cam.x * cam.z), DPR * (H / 2 - cam.y * cam.z));
+    ctx.rotate(BAND_A);
+    const u = cam.x * BAND_C + cam.y * BAND_S, span = (W + H) / cam.z;
+    const g = ctx.createLinearGradient(0, -900, 0, 900);
+    g.addColorStop(0, 'rgba(110,120,190,0)'); g.addColorStop(0.5, 'rgba(140,145,205,0.09)'); g.addColorStop(1, 'rgba(110,120,190,0)');
+    ctx.fillStyle = g; ctx.fillRect(u - span, -900, span * 2, 1800);
+    ctx.restore();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    const [ax, ay] = toWorld(0, 0), [bx, by] = toWorld(W, H);
+    const cx0 = Math.floor(ax / CELL) - 1, cx1 = Math.floor(bx / CELL) + 1;
+    const cy0 = Math.floor(ay / CELL) - 1, cy1 = Math.floor(by / CELL) + 1;
+    const zr = Math.max(0.6, Math.sqrt(cam.z));
+    const far = cam.z < 0.35;   // muy alejado: se dibujan menos detalles
+    visible = [];
+
+    for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+      const d = getCell(cx, cy).dust;
+      for (let i = 0; i < d.length; i += far ? 12 : 4) {
+        const sx = (d[i] - cam.x) * cam.z + W / 2, sy = (d[i + 1] - cam.y) * cam.z + H / 2;
+        if (sx < -2 || sy < -2 || sx > W + 2 || sy > H + 2) continue;
+        ctx.fillStyle = 'rgba(225,230,255,' + d[i + 2] + ')';
+        ctx.fillRect(sx, sy, d[i + 3], d[i + 3]);
+      }
+    }
+
+    // Constelación del administrador
+    const cps = constelPoints();
+    if (cps.length > 1) {
+      let segs = cps.length - 1;
+      if (constelAnim) {
+        const p = (now - constelAnim.t0) / constelAnim.dur;
+        if (p >= 1) constelAnim = null; else segs = Math.max(0, p * (cps.length - 1));
+      }
+      const pts = cps.map(s => toScreen(s.x, s.y));
+      const whole = Math.floor(segs), part = segs - whole;
+      const path = () => {
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i <= whole && i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        if (part > 0 && whole + 1 < pts.length) {
+          const a = pts[whole], b = pts[whole + 1];
+          ctx.lineTo(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part);
+        }
+      };
+      const shimmer = reduceMotion ? 0 : 0.08 * Math.sin(time * 1.3);
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      path(); ctx.strokeStyle = hexA(GOLD, 0.14 + shimmer); ctx.lineWidth = 8; ctx.stroke();
+      path(); ctx.strokeStyle = hexA(GOLD, 0.75 + shimmer); ctx.lineWidth = 1.5; ctx.stroke();
+      if (constelAnim && part > 0 && whole + 1 < pts.length) {
+        const a = pts[whole], b = pts[whole + 1];
+        const hx = a[0] + (b[0] - a[0]) * part, hy = a[1] + (b[1] - a[1]) * part;
+        const gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, 18);
+        gr.addColorStop(0, 'rgba(255,240,200,0.9)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(hx, hy, 18, 0, 6.283); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Estrellas
+    const mineId = myRow() && named.get(myRow().estrella) && named.get(myRow().estrella).uid === me ? myRow().estrella : null;
+    for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+      for (const s of getCell(cx, cy).stars) {
+        const sx = (s.x - cam.x) * cam.z + W / 2, sy = (s.y - cam.y) * cam.z + H / 2;
+        if (sx < -40 || sy < -40 || sx > W + 40 || sy > H + 40) continue;
+        const nm = named.get(s.id);
+        if (far && !nm && s.b < 0.3) continue;
+        const tw = reduceMotion ? 1 : 0.72 + 0.28 * Math.sin(time * s.speed + s.phase);
+        const a = (0.35 + s.b * 0.9) * tw;
+        const rr = s.r * zr;
+        if (s.b > 0.22 || nm) {
+          const hr = nm ? 17 * zr : (6 + s.b * 11) * zr;
+          const halo = ctx.createRadialGradient(sx, sy, 0, sx, sy, hr);
+          halo.addColorStop(0, nm ? (s.id === mineId ? 'rgba(255,214,140,0.7)' : 'rgba(233,196,126,0.5)') : hexA(s.color, 0.35 * a));
+          halo.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(sx, sy, hr, 0, 6.283); ctx.fill();
+        }
+        ctx.globalAlpha = nm ? 1 : Math.min(1, a);
+        ctx.fillStyle = nm ? '#fff3d6' : s.color;
+        ctx.beginPath(); ctx.arc(sx, sy, nm ? Math.max(rr, 2) : rr, 0, 6.283); ctx.fill();
+        ctx.globalAlpha = 1;
+        if (s.b > 0.6 && !reduceMotion && !far) {
+          ctx.strokeStyle = hexA(s.color, 0.32 * tw); ctx.lineWidth = 0.6;
+          const L = (5 + s.b * 8) * zr;
+          ctx.beginPath(); ctx.moveTo(sx - L, sy); ctx.lineTo(sx + L, sy); ctx.moveTo(sx, sy - L); ctx.lineTo(sx, sy + L); ctx.stroke();
+        }
+        visible.push({ s, sx, sy });
+        if (nm && nm.nombre) {
+          const fs = Math.round(17 * Math.max(0.85, Math.min(1.3, Math.sqrt(cam.z))));
+          ctx.font = 'italic ' + fs + 'px ' + DISPLAY; ctx.textBaseline = 'middle';
+          const right = sx + 14 + ctx.measureText(nm.nombre).width < W - 10;
+          ctx.textAlign = right ? 'left' : 'right';
+          const tx = right ? sx + 14 : sx - 14;
+          ctx.fillStyle = 'rgba(5,8,18,0.7)'; ctx.fillText(nm.nombre, tx + 1, sy + 1);
+          ctx.fillStyle = s.id === selectedId || s.id === mineId ? GOLD : 'rgba(242,238,227,0.9)';
+          ctx.fillText(nm.nombre, tx, sy);
+        }
+      }
+    }
+
+    // Retículas
+    const reticle = (sx, sy, strong) => {
+      const pulse = reduceMotion ? 0 : Math.sin(time * 3) * 1.5;
+      const R = (strong ? 16 : 12) + pulse;
+      ctx.strokeStyle = strong ? GOLD : 'rgba(242,238,227,0.45)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(sx, sy, R, 0, 6.283); ctx.stroke();
+      const a = R + 3, b = R + 9;
+      ctx.beginPath();
+      ctx.moveTo(sx - a, sy); ctx.lineTo(sx - b, sy); ctx.moveTo(sx + a, sy); ctx.lineTo(sx + b, sy);
+      ctx.moveTo(sx, sy - a); ctx.lineTo(sx, sy - b); ctx.moveTo(sx, sy + a); ctx.lineTo(sx, sy + b);
+      ctx.stroke();
+    };
+    if (hoverStar && hoverStar.id !== selectedId) { const [sx, sy] = toScreen(hoverStar.x, hoverStar.y); reticle(sx, sy, false); }
+    if (selectedId) { const s = starById(selectedId); if (s) { const [sx, sy] = toScreen(s.x, s.y); reticle(sx, sy, true); } }
+
+    // Destello al tocar
+    if (burst) {
+      const p = (now - burst.t0) / 1400;
+      if (p >= 1) burst = null;
+      else {
+        const [sx, sy] = toScreen(burst.x, burst.y);
+        for (let i = 0; i < 3; i++) {
+          const q = p - i * 0.14; if (q <= 0) continue;
+          const e = 1 - Math.pow(1 - q, 3);
+          ctx.strokeStyle = hexA(burst.color, (1 - q) * 0.8); ctx.lineWidth = 1.5 * (1 - q) + 0.3;
+          ctx.beginPath(); ctx.arc(sx, sy, 10 + e * 120, 0, 6.283); ctx.stroke();
+        }
+        const fl = Math.max(0, 1 - p * 1.6);
+        if (fl > 0) {
+          const gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, 60);
+          gr.addColorStop(0, hexA(burst.color, 0.7 * fl)); gr.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(sx, sy, 60, 0, 6.283); ctx.fill();
+          ctx.strokeStyle = hexA('#ffffff', 0.7 * fl); ctx.lineWidth = 1;
+          const L = 40 * fl + 10;
+          ctx.beginPath(); ctx.moveTo(sx - L, sy); ctx.lineTo(sx + L, sy); ctx.moveTo(sx, sy - L); ctx.lineTo(sx, sy + L); ctx.stroke();
+        }
+      }
+    }
+  }
+
+  let vel = { x: 0, y: 0 }, lastT = performance.now();
+  function loop(now) {
+    const dt = Math.min(50, now - lastT); lastT = now;
+    stepFlight(now);
+    if (!flight && !pointer && (Math.abs(vel.x) > 0.001 || Math.abs(vel.y) > 0.001)) {
+      cam.x -= vel.x * dt; cam.y -= vel.y * dt;
+      const k = Math.pow(0.92, dt / 16); vel.x *= k; vel.y *= k;
+    }
+    draw(now);
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------- Puntero ---------- */
+  function starAt(sx, sy, radius) {
+    let best = null, bd = radius;
+    for (const v of visible) {
+      const d = Math.hypot(v.sx - sx, v.sy - sy) - (named.has(v.s.id) ? 6 : v.s.b * 6);
+      if (d < bd) { bd = d; best = v.s; }
+    }
+    return best;
+  }
+  let pointer = null;
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    flight = null; vel = { x: 0, y: 0 };
+    canvas.setPointerCapture(e.pointerId);
+    pointer = { id: e.pointerId, x0: e.clientX, y0: e.clientY, cam0: { x: cam.x, y: cam.y }, mode: 'pending', samples: [], touch: e.pointerType === 'touch' };
+    hoverStar = null; tooltip.hidden = true;
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (pointer && pointer.id === e.pointerId) {
+      const dx = e.clientX - pointer.x0, dy = e.clientY - pointer.y0;
+      if (pointer.mode === 'pending' && Math.hypot(dx, dy) > 6) { pointer.mode = 'pan'; canvas.className = 'panning'; fadeHelp(); }
+      if (pointer.mode === 'pan') {
+        cam.x = pointer.cam0.x - dx / cam.z; cam.y = pointer.cam0.y - dy / cam.z;
+        pointer.samples.push([performance.now(), e.clientX, e.clientY]);
+        if (pointer.samples.length > 6) pointer.samples.shift();
+      }
+      return;
+    }
+    if (e.pointerType === 'touch') return;
+    const s = starAt(e.clientX, e.clientY, 16);
+    hoverStar = s;
+    canvas.className = s ? 'on-star' : '';
+    if (s && !named.has(s.id)) {
+      tooltip.textContent = 'Estrella libre';
+      tooltip.style.left = Math.min(e.clientX + 16, W - 120) + 'px'; tooltip.style.top = (e.clientY + 16) + 'px';
+      tooltip.hidden = false;
+    } else tooltip.hidden = true;
+  });
+  function endPointer(e) {
+    if (!pointer || pointer.id !== e.pointerId) return;
+    const p = pointer; pointer = null; canvas.className = '';
+    if (p.mode === 'pending') {
+      const s = starAt(e.clientX, e.clientY, p.touch ? 26 : 16);
+      if (s) selectStar(s.id); else if (!panel.hidden) closePanel();
+    } else if (p.mode === 'pan' && !reduceMotion) {
+      const s = p.samples;
+      if (s.length >= 2) {
+        const a = s[0], b = s[s.length - 1], dt = b[0] - a[0];
+        if (dt > 0 && performance.now() - b[0] < 80) vel = { x: (b[1] - a[1]) / dt / cam.z, y: (b[2] - a[2]) / dt / cam.z };
+      }
+    }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', () => { pointer = null; canvas.className = ''; });
+  canvas.addEventListener('pointerleave', () => { if (!pointer) { hoverStar = null; tooltip.hidden = true; } });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault(); flight = null;
+    const d = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+    zoomAt(e.clientX, e.clientY, Math.exp(-d * 0.0015));
+    fadeHelp();
+  }, { passive: false });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  let helpFaded = false;
+  function fadeHelp() { if (!helpFaded) { helpFaded = true; help.style.opacity = '0.35'; } }
+
+  /* ---------- Paneles ---------- */
+  const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const closeBtn = '<button class="close" type="button" data-act="close" aria-label="Cerrar">×</button>';
+  const head = (txt, gold) => '<div class="panel-head"><span class="kicker' + (gold ? ' gold' : '') + '">' + txt + '</span>' + closeBtn + '</div>';
+  function openPanel(html) { panel.innerHTML = html; panel.hidden = false; panel.style.animation = 'none'; void panel.offsetWidth; panel.style.animation = ''; }
+
+  function selectStar(id, fromList) {
+    const s = starById(id); if (!s) return;
+    selectedId = id;
+    burst = { x: s.x, y: s.y, t0: performance.now(), color: named.has(id) ? GOLD : '#fbf6ec' };
+    panel.hidden = true;
+    flyTo(framed(s.x, s.y, Math.max(cam.z, fromList ? 2 : 2.6)), 1100, () => { if (selectedId === id) renderStar(); });
+  }
+  function closePanel() { panel.hidden = true; panel.innerHTML = ''; selectedId = null; }
+
+  function renderStar(focusInput) {
+    const id = selectedId; if (!id) return;
+    const nm = named.get(id);
+    const mine = myRow();
+    const isMine = nm && nm.uid === me;
+    if (nm && isMine) {
+      openPanel(head('Tu estrella', true) +
+        '<h2 class="mine">' + esc(nm.nombre) + '</h2>' +
+        '<div class="actions"><button class="btn" type="button" data-act="rename">Cambiar nombre</button><button class="btn danger" type="button" data-act="ask-release">Liberar estrella</button></div><div id="confirm-slot"></div>');
+    } else if (nm) {
+      openPanel(head('Esta estrella ya tiene nombre') +
+        '<h2>' + esc(nm.nombre) + '</h2>' +
+        (isAdmin ? '<div class="actions"><button class="btn danger" type="button" data-act="ask-remove">Quitar este nombre</button></div><div id="confirm-slot"></div>' : '') +
+        (!mine && canWrite ? '<p class="small">Buscá una estrella libre para ponerle tu nombre.</p>' : ''));
+    } else if (!connected) {
+      openPanel(head('Estrella libre') + '<h2 class="free">Esta estrella todavía no tiene nombre</h2><p>Estamos conectando con el cielo. Probá de nuevo en unos segundos.</p>');
+    } else if (!canWrite) {
+      openPanel(head('Estrella libre') + '<h2 class="free">Esta estrella todavía no tiene nombre</h2><p>Tu acceso a este cielo es solo para mirar. Pedile al administrador permiso para participar.</p>');
+    } else if (mine && named.get(mine.estrella) && named.get(mine.estrella).uid === me) {
+      openPanel(head('Estrella libre') +
+        '<h2 class="free">Ya elegiste tu estrella</h2>' +
+        '<p>Tu estrella se llama <strong>' + esc(mine.nombre) + '</strong>. Cada persona puede nombrar una sola, pero podés mudar tu nombre a esta.</p>' +
+        '<div class="actions"><button class="btn primary" type="button" data-act="move">Mudar mi nombre acá</button><button class="btn" type="button" data-act="go-mine">Ir a mi estrella</button></div>');
+    } else {
+      openPanel(head('Estrella libre') + formHTML('Ponele nombre a esta estrella', '', 'Nombrar estrella') +
+        '<p class="small">Cada persona puede nombrar una sola estrella. Todos los que entran al cielo van a ver el nombre.</p>');
+      wireForm(nombre => saveMine(id, nombre, true));
+      return;
+    }
+    if (focusInput) { const i = panel.querySelector('input'); if (i) i.focus(); }
+  }
+  function formHTML(title, value, save) {
+    return '<h2 class="free">' + title + '</h2>' +
+      '<form class="fields" id="name-form"><div class="field"><label for="f-name">Nombre</label>' +
+      '<input id="f-name" maxlength="40" autocomplete="off" placeholder="Por ejemplo, La del abuelo" value="' + esc(value) + '"></div>' +
+      '<div class="actions"><button class="btn primary" type="submit" id="f-save">' + save + '</button></div></form>';
+  }
+  function wireForm(onSave) {
+    const input = panel.querySelector('#f-name'), btn = panel.querySelector('#f-save');
+    const sync = () => { btn.disabled = !input.value.trim(); };
+    input.addEventListener('input', sync); sync();
+    if (!isNarrow()) input.focus();
+    panel.querySelector('#name-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = input.value.trim().replace(/\s+/g, ' ').slice(0, 40); if (!v) return;
+      btn.disabled = true;
+      if (!(await onSave(v))) btn.disabled = false;
+    });
+  }
+
+  let writing = false;
+  async function saveMine(starId, nombre, isNew) {
+    if (!connected || !me || writing) return false;
+    const other = named.get(starId);
+    if (other && other.uid !== me) { toast('Alguien acaba de elegir esa estrella. Probá con otra.'); renderStar(); return false; }
+    writing = true;
+    try {
+      const r = await api({ accion: 'nombrar', secreto: secret, estrella: starId, nombre });
+      if (r.error) { if (r.state) applyState(r.state); toast(r.error); renderStar(); return false; }
+      applyState(r.state);
+      const s = starById(starId);
+      burst = { x: s.x, y: s.y, t0: performance.now(), color: GOLD };
+      toast(isNew ? 'Tu estrella ya tiene nombre' : 'Listo');
+      renderStar();
+      return true;
+    } finally { writing = false; }
+  }
+  async function releaseRow(uid) {
+    if (!connected || writing) return false;
+    writing = true;
+    try {
+      const r = uid === me ? await api({ accion: 'liberar', secreto: secret }) : await api({ accion: 'quitar', token: adminToken, uid });
+      if (r.error) { toast(r.error); if (r.status === 401) adminLogout(true); return false; }
+      applyState(r.state);
+      return true;
+    } finally { writing = false; }
+  }
+
+  panel.addEventListener('click', async e => {
+    const goto = e.target.closest('[data-goto]');
+    if (goto) { selectStar(goto.dataset.goto, true); return; }
+    const el = e.target.closest('[data-act]'); if (!el) return;
+    const a = el.dataset.act;
+    const slot = () => panel.querySelector('#confirm-slot');
+    if (a === 'close') closePanel();
+    else if (a === 'rename') {
+      const nm = named.get(selectedId);
+      openPanel(head('Tu estrella', true) + formHTML('Cambiar nombre', nm ? nm.nombre : '', 'Guardar') + '<div class="actions"><button class="btn" type="button" data-act="back">Cancelar</button></div>');
+      wireForm(v => saveMine(selectedId, v, false));
+    }
+    else if (a === 'back') renderStar();
+    else if (a === 'move') { const m = myRow(); if (m) saveMine(selectedId, m.nombre, false); }
+    else if (a === 'go-mine') { const m = myRow(); if (m) selectStar(m.estrella, true); }
+    else if (a === 'ask-release') slot().innerHTML = '<div class="confirm">¿Liberar tu estrella? Su nombre desaparece del cielo y vas a poder elegir otra.<div class="actions"><button class="btn danger solid" type="button" data-act="release">Sí, liberar</button><button class="btn" type="button" data-act="cancel">Cancelar</button></div></div>';
+    else if (a === 'ask-remove') slot().innerHTML = '<div class="confirm">¿Quitar este nombre del cielo? La estrella queda libre para otra persona.<div class="actions"><button class="btn danger solid" type="button" data-act="remove">Sí, quitar</button><button class="btn" type="button" data-act="cancel">Cancelar</button></div></div>';
+    else if (a === 'cancel') slot().innerHTML = '';
+    else if (a === 'release') { el.disabled = true; if (await releaseRow(me)) { toast('Estrella liberada'); renderStar(); } else el.disabled = false; }
+    else if (a === 'remove') { const nm = named.get(selectedId); el.disabled = true; if (nm && await releaseRow(nm.uid)) { toast('Nombre quitado'); renderStar(); } else el.disabled = false; }
+    else if (a === 'clear-const') { el.disabled = true; await clearConstellation(); showList(); }
+  });
+
+  function showList() {
+    selectedId = null;
+    const items = [...named.entries()].sort((a, b) => a[1].creada - b[1].creada);
+    openPanel(head(items.length === 1 ? '1 estrella con nombre' : items.length + ' estrellas con nombre') +
+      (items.length
+        ? '<ul class="list">' + items.map(([id, d]) => '<li><button type="button" data-goto="' + esc(id) + '"><span class="n">' + esc(d.nombre) + '</span>' + (d.uid === me ? '<span class="c">Tuya</span>' : '') + '</button></li>').join('') + '</ul>'
+        : '<p>Todavía nadie nombró una estrella. Tocá cualquiera para ser el primero.</p>') +
+      (isAdmin && constel ? '<div class="actions"><button class="btn danger" type="button" data-act="clear-const">Borrar la constelación</button></div>' : ''));
+  }
+
+  /* ---------- Constelación ---------- */
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  async function makeConstellation() {
+    if (!isAdmin) return;
+    if (named.size < 2) { toast('Hacen falta por lo menos dos estrellas con nombre.'); return; }
+    const btn = document.getElementById('make-const'); btn.disabled = true;
+    try {
+      const r = await api({ accion: 'constelacion', token: adminToken });
+      if (r.error) { toast(r.error); if (r.status === 401) adminLogout(true); return; }
+      applyState(r.state, true);
+    } finally { btn.disabled = false; }
+  }
+  async function clearConstellation() {
+    const r = await api({ accion: 'borrar-constelacion', token: adminToken });
+    if (r.error) { toast(r.error); if (r.status === 401) adminLogout(true); return; }
+    applyState(r.state); toast('Constelación borrada');
+  }
+  function applyConstellation(data, animate) {
+    const isNew = !constel || !data || constel.creada !== data.creada;
+    constel = data && Array.isArray(data.orden) ? { orden: data.orden.map(String), creada: data.creada || 0 } : null;
+    if (!constel || !isNew || !animate) return;
+    const pts = constelPoints(); if (pts.length < 2) return;
+    closePanel();
+    const xs = pts.map(s => s.x), ys = pts.map(s => s.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const z = Math.max(ZMIN, Math.min(2.2, Math.min((W - 120) / Math.max(60, x1 - x0), (H - 220) / Math.max(60, y1 - y0)) * 0.85));
+    flyTo({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 20 / z, z }, 1500, () => {
+      constelAnim = { t0: performance.now(), dur: Math.min(9000, Math.max(1800, (pts.length - 1) * 450)) };
+    });
+    constelAnim = { t0: performance.now() + 1e9, dur: 1 };  // oculta las líneas mientras viaja la cámara
+    toast('Se formó una nueva constelación');
+  }
+
+  /* ---------- Barra superior ---------- */
+  function refreshChrome() {
+    const n = named.size;
+    document.getElementById('count').textContent = n;
+    document.getElementById('count-word').textContent = n === 1 ? 'estrella con nombre' : 'estrellas con nombre';
+    const m = myRow();
+    document.getElementById('mine').hidden = !(m && named.get(m.estrella) && named.get(m.estrella).uid === me);
+  }
+  document.getElementById('open-list').addEventListener('click', () => { if (!panel.hidden && !selectedId) closePanel(); else showList(); });
+  document.getElementById('mine').addEventListener('click', () => { const m = myRow(); if (m) selectStar(m.estrella, true); });
+  document.getElementById('make-const').addEventListener('click', makeConstellation);
+  document.getElementById('zoom-in').addEventListener('click', () => flyTo({ x: cam.x, y: cam.y, z: Math.min(ZMAX, cam.z * 1.6) }, 400));
+  document.getElementById('zoom-out').addEventListener('click', () => flyTo({ x: cam.x, y: cam.y, z: Math.max(ZMIN, cam.z / 1.6) }, 400));
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => toast('El navegador no permitió pantalla completa. Probá con F11.')); }
+    else document.exitFullscreen();
+  }
+  document.getElementById('fullscreen').addEventListener('click', toggleFullscreen);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if (!panel.hidden) closePanel(); return; }
+    if (/^(INPUT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName)) return;
+    if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    else if (e.key === '+' || e.key === '=') zoomAt(W / 2, H / 2, 1.25);
+    else if (e.key === '-' || e.key === '_') zoomAt(W / 2, H / 2, 0.8);
+    else if (e.key.startsWith('Arrow')) {
+      const st = 80 / cam.z;
+      if (e.key === 'ArrowLeft') cam.x -= st; if (e.key === 'ArrowRight') cam.x += st;
+      if (e.key === 'ArrowUp') cam.y -= st; if (e.key === 'ArrowDown') cam.y += st;
+    }
+  });
+  let toastTimer;
+  function toast(msg) { toastEl.textContent = msg; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3000); }
+
+  /* ---------- Conexión con el servidor ---------- */
+  const API = 'api/cielo';
+  let secret = null;
+  try { secret = localStorage.getItem('estrellas-secreto'); } catch (e) {}
+  if (!secret || !/^[0-9a-f]{48}$/.test(secret)) {
+    const b = new Uint8Array(24); crypto.getRandomValues(b);
+    secret = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem('estrellas-secreto', secret); } catch (e) {}
+  }
+  async function sha(t) {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+    return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 24);
+  }
+
+  // Modo prueba: si la página se abre sin servidor, imita la API en este navegador
+  const LOCAL = 'estrellas-de-artigas-prueba';
+  function localApi(body) {
+    let st = { nombres: {}, constelacion: null };
+    try { st = JSON.parse(localStorage.getItem(LOCAL)) || st; } catch (e) {}
+    const out = () => { try { localStorage.setItem(LOCAL, JSON.stringify(st)); } catch (e) {} return { state: st }; };
+    if (!body) return { state: st };
+    if (body.accion === 'nombrar') {
+      const taken = Object.entries(st.nombres).find(([u, d]) => d.estrella === body.estrella && u !== me);
+      if (taken) return { error: 'Esa estrella ya tiene nombre. Elegí otra.', state: st };
+      const prev = st.nombres[me];
+      st.nombres[me] = { estrella: body.estrella, nombre: body.nombre, creada: prev && prev.estrella === body.estrella ? prev.creada : Date.now() };
+      return out();
+    }
+    if (body.accion === 'liberar') { delete st.nombres[me]; return out(); }
+    if (body.accion === 'login') return { error: 'Para entrar como admin, abrí la página desde Vercel.' };
+    return { error: 'Disponible cuando la página esté en Vercel.' };
+  }
+
+  async function api(body) {
+    if (demo) return localApi(body);
+    try {
+      const res = await fetch(API, body
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { cache: 'no-store' });
+      let data = null; try { data = await res.json(); } catch (e) {}
+      if (!res.ok) return { error: (data && data.error) || 'No se pudo guardar. Probá de nuevo en un momento.', status: res.status, state: data && data.state };
+      return data || {};
+    } catch (e) {
+      return { error: 'Sin conexión. Probá de nuevo en un momento.', status: 0 };
+    }
+  }
+
+  function applyState(st, animate) {
+    if (!st) return;
+    const next = new Map();
+    for (const [uid, d] of Object.entries(st.nombres || {})) if (d && typeof d === 'object') next.set(uid, d);
+    rows = next; rebuildNamed(); refreshChrome();
+    const c = st.constelacion || null;
+    const changed = (constel && constel.creada) !== (c && c.creada);
+    if (changed) applyConstellation(c, animate !== false && loadedOnce);
+    loadedOnce = true;
+    if (!panel.hidden && !writing) { if (selectedId && !panel.querySelector('form')) renderStar(); else if (!selectedId && !panel.querySelector('form')) showList(); }
+  }
+  let loadedOnce = false, polling = null, failures = 0;
+
+  async function poll() {
+    const r = await api(null);
+    if (r.error) {
+      failures++;
+      if (failures === 2 && !loadedOnce) {
+        demo = true; connected = true; canWrite = true;
+        notice.textContent = 'Modo prueba. Los nombres se guardan solo en este navegador hasta que la página esté en Vercel.';
+        notice.hidden = false; setTimeout(() => { notice.hidden = true; }, 8000);
+        applyState(localApi(null).state, false);
+      }
+      return;
+    }
+    failures = 0; connected = true; canWrite = true;
+    applyState(r.state, true);
+  }
+
+  /* ---------- Administrador ---------- */
+  function setAdmin(on) {
+    isAdmin = on;
+    document.getElementById('make-const').hidden = !on;
+    const b = document.getElementById('admin-btn');
+    b.textContent = on ? 'Salir de admin' : 'Entrar como admin';
+  }
+  function adminLogout(expired) {
+    adminToken = null;
+    try { sessionStorage.removeItem('estrellas-admin'); } catch (e) {}
+    setAdmin(false);
+    if (expired) toast('Tu sesión de admin venció. Entrá de nuevo.');
+  }
+  function showLogin() {
+    selectedId = null;
+    openPanel(head('Administrador') +
+      '<h2 class="free">Entrar como admin</h2>' +
+      '<form class="fields" id="login-form">' +
+      '<div class="field"><label for="l-user">Usuario</label><input id="l-user" autocomplete="username" autocapitalize="none" spellcheck="false"></div>' +
+      '<div class="field"><label for="l-pass">Contraseña</label><input id="l-pass" type="password" autocomplete="current-password"></div>' +
+      '<p class="small" id="l-err" hidden></p>' +
+      '<div class="actions"><button class="btn primary" type="submit" id="l-go">Entrar</button></div></form>');
+    const u = panel.querySelector('#l-user'), pw = panel.querySelector('#l-pass'), go = panel.querySelector('#l-go'), err = panel.querySelector('#l-err');
+    u.focus();
+    panel.querySelector('#login-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!u.value.trim() || !pw.value) return;
+      go.disabled = true; err.hidden = true;
+      const r = await api({ accion: 'login', usuario: u.value.trim(), clave: pw.value });
+      go.disabled = false;
+      if (r.error || !r.token) { err.textContent = r.error || 'Usuario o contraseña incorrectos.'; err.hidden = false; pw.value = ''; pw.focus(); return; }
+      adminToken = r.token;
+      try { sessionStorage.setItem('estrellas-admin', adminToken); } catch (e2) {}
+      setAdmin(true); closePanel(); toast('Entraste como admin');
+    });
+  }
+  document.getElementById('admin-btn').addEventListener('click', () => {
+    if (isAdmin) { adminLogout(false); closePanel(); toast('Saliste del modo admin'); }
+    else showLogin();
+  });
+
+  async function connect() {
+    try { me = await sha(secret); } catch (e) { me = secret.slice(0, 24); }
+    if (adminToken) {
+      const r = await api({ accion: 'verificar', token: adminToken });
+      if (r && r.ok) setAdmin(true); else adminLogout(false);
+    }
+    await poll();
+    polling = setInterval(() => { if (!demo && !document.hidden) poll(); }, 4000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !demo) poll(); });
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  refreshChrome();
+  requestAnimationFrame(loop);
+  connect();
+}
+</script>
+</body>
+</html>
