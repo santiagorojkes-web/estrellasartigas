@@ -91,6 +91,29 @@ export default async function handler(req, res) {
       return send(200, { state: await estado() });
     }
 
+    if (accion === 'nombrar-admin') {
+      if (!esAdmin(body.token)) return send(401, { error: 'Necesitás entrar como admin.' });
+      if (!ESTRELLA.test(body.estrella || '')) return send(400, { error: 'Esa estrella no existe.' });
+      const nombre = limpiarNombre(body.nombre);
+      if (!nombre) return send(400, { error: 'Escribí un nombre.' });
+      const [dueno, total] = await redis(['HGET', 'duenos', body.estrella], ['HLEN', 'nombres']);
+      const uid = dueno && dueno.startsWith('adm_') ? dueno : 'adm_' + body.estrella;
+      let creada = Date.now();
+      if (dueno) {
+        // el admin puede renombrar cualquier estrella, también las de los visitantes
+        const [raw] = await redis(['HGET', 'nombres', dueno]);
+        let d = null; try { d = raw ? JSON.parse(raw) : null; } catch (e) {}
+        if (d && d.creada) creada = d.creada;
+        await redis(['HSET', 'nombres', dueno, JSON.stringify({ estrella: body.estrella, nombre, creada })]);
+        return send(200, { state: await estado() });
+      }
+      if (total >= MAX_NOMBRES) return send(409, { error: 'El cielo está lleno por ahora.' });
+      const [libre] = await redis(['HSETNX', 'duenos', body.estrella, uid]);
+      if (!libre) return send(409, { error: 'Esa estrella se acaba de nombrar. Elegí otra.', state: await estado() });
+      await redis(['HSET', 'nombres', uid, JSON.stringify({ estrella: body.estrella, nombre, creada })]);
+      return send(200, { state: await estado() });
+    }
+
     if (accion === 'liberar' || accion === 'quitar') {
       let uid;
       if (accion === 'liberar') {
@@ -98,7 +121,7 @@ export default async function handler(req, res) {
         uid = uidDe(body.secreto);
       } else {
         if (!esAdmin(body.token)) return send(401, { error: 'Necesitás entrar como admin.' });
-        uid = String(body.uid || '').slice(0, 24);
+        uid = String(body.uid || '').slice(0, 40);
       }
       const [raw] = await redis(['HGET', 'nombres', uid]);
       let d = null; try { d = raw ? JSON.parse(raw) : null; } catch (e) {}
